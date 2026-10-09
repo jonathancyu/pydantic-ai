@@ -27,7 +27,7 @@ from pydantic_ai._instrumentation import (
     get_instructions as _get_history_instructions,
     get_instructions_source as _get_history_instructions_source,
 )
-from pydantic_ai._tool_execution import process_tool_calls
+from pydantic_ai._tool_execution import EagerToolCall, process_tool_calls
 from pydantic_ai._utils import cancel_and_drain, dataclasses_no_defaults_repr, fill_run_metadata, is_str_dict, now_utc
 from pydantic_ai._uuid import uuid7
 from pydantic_ai.capabilities.abstract import AbstractCapability, ModelSelector
@@ -567,6 +567,13 @@ class GraphAgentDeps(Generic[DepsT, OutputDataT]):
 
     Shared by reference and mutated in place, for the same reason as `durable_operations`.
     """
+
+    eager_tool_calls: dict[str, EagerToolCall[DepsT]] = dataclasses.field(
+        default_factory=dict[str, EagerToolCall[DepsT]]
+    )
+    """Experimental, runtime-only tasks. Never stored on persisted graph state."""
+
+    eager_usage_baseline: int | None = None
 
     model_id: str | None = None
     """The model-id string `model` was resolved from, if the run's model came from a string.
@@ -1426,6 +1433,10 @@ class ModelRequestNode(AgentNode[DepsT, NodeRunEndT]):
             finally:
                 context_after_hooks = copy_context()
                 before_model_request_context[:] = _context_changes(context_before_hooks, context_after_hooks)
+            # Imported here to keep the experimental capability out of graph initialization.
+            from ._experimental_eager import prepare_eager_tools
+
+            req_ctx = prepare_eager_tools(ctx, req_ctx)
             # After the before-chain, so the check applies to the model actually being called
             # (a `before_model_request` hook may have swapped it).
             _ensure_model_supports_streaming(req_ctx.model)

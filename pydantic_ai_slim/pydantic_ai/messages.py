@@ -4505,6 +4505,9 @@ class PartEndEvent:
     This is useful for UI event streams to know whether to group parts of the same kind together when emitting events.
     """
 
+    provider_confirmed: bool = False
+    """Experimental: the provider finalized this tool-call item, rather than a part transition."""
+
     event_kind: Literal['part_end'] = 'part_end'
     """Event type identifier, used as a discriminator."""
 

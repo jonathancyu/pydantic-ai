@@ -220,6 +220,46 @@ _ToolCallPayload = (
 )
 
 
+@dataclasses.dataclass
+class EagerToolCall(Generic[DepsT]):
+    """One admitted experimental call, validated and executed exactly once in this process."""
+
+    call: _messages.ToolCallPart
+    validated: ValidatedToolCall[DepsT]
+    task: asyncio.Task[tuple[_FunctionCallParts, str | Sequence[_messages.UserContent] | None]]
+
+    def check(self, call: _messages.ToolCallPart) -> None:
+        if (self.call.tool_name, self.call.args, self.call.tool_call_id) != (
+            call.tool_name,
+            call.args,
+            call.tool_call_id,
+        ):
+            raise exceptions.UnexpectedModelBehavior('An eagerly executed tool call changed after finalization')
+
+
+def start_eager_tool_call(
+    ctx: GraphRunContext[GraphAgentState, GraphAgentDeps[DepsT, Any]],
+    validated: ValidatedToolCall[DepsT],
+) -> asyncio.Task[tuple[_FunctionCallParts, str | Sequence[_messages.UserContent] | None]]:
+    """Start the same result-normalizing path used by the exhaustive collector.
+
+    The experimental run capability owns and drains the returned task.
+    """
+    processor = _ExhaustiveProcessor(
+        tool_manager=ctx.deps.tool_manager,
+        tool_calls=[validated.call],
+        tool_call_results=None,
+        tool_call_metadata=None,
+        ctx=ctx,
+        output_parts=[],
+        final_result=None,
+    )
+    return asyncio.create_task(
+        processor._call_tool(validated, tool_call_result=None, reuse_eager=False),  # pyright: ignore[reportPrivateUsage]
+        name=f'eager:{validated.call.tool_name}:{validated.call.tool_call_id}',
+    )
+
+
 def _reject_unloaded_capability_reveals(
     tools: Sequence[str], tool_manager: ToolManager[Any], *, activating_capability_id: str | None = None
 ) -> None:
@@ -498,6 +538,8 @@ class _ToolCallProcessor(Generic[DepsT, NodeRunEndT], ABC):
         if self.ctx.deps.usage_limits.tool_calls_limit is not None and self.function_indices:
             projected_usage = deepcopy(self.ctx.state.usage)
             # usage-attribution: a deepcopy, projected forward to check a limit before the calls run
+            if self.ctx.deps.eager_usage_baseline is not None:
+                projected_usage.tool_calls = self.ctx.deps.eager_usage_baseline
             projected_usage.tool_calls += len(self.function_indices)
             self.ctx.deps.usage_limits.check_before_tool_call(projected_usage)
 
@@ -651,6 +693,10 @@ class _ToolCallProcessor(Generic[DepsT, NodeRunEndT], ABC):
                 f'Function tool calls must have unique `tool_call_id` values; duplicate `tool_call_id`s: {duplicate_ids}'
             )
         for call in calls:
+            if self.tool_call_results is None and (eager := self.ctx.deps.eager_tool_calls.get(call.tool_call_id)):
+                eager.check(call)
+                validated_calls[call.tool_call_id] = eager.validated
+                continue
             deferred_result = self.calls_to_run_results.get(call.tool_call_id)
             if deferred_result is not None and not isinstance(deferred_result, ToolApproved):
                 yield _messages.FunctionToolCallEvent(call)
@@ -718,6 +764,7 @@ class _ToolCallProcessor(Generic[DepsT, NodeRunEndT], ABC):
         tool_call: ValidatedToolCall[DepsT] | _messages.ToolCallPart,
         *,
         tool_call_result: DeferredToolResult | None,
+        reuse_eager: bool = True,
     ) -> tuple[_FunctionCallParts, str | Sequence[_messages.UserContent] | None]:
         if isinstance(tool_call, ValidatedToolCall):
             validated = tool_call
@@ -725,6 +772,14 @@ class _ToolCallProcessor(Generic[DepsT, NodeRunEndT], ABC):
         else:
             validated = None
             call = tool_call
+
+        if (
+            reuse_eager
+            and tool_call_result is None
+            and (eager := self.ctx.deps.eager_tool_calls.get(call.tool_call_id))
+        ):
+            eager.check(call)
+            return await eager.task
 
         tool_result: Any
         try:

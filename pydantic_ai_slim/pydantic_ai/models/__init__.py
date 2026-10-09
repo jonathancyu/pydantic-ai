@@ -1289,12 +1289,15 @@ class StreamedResponse(ABC):
                 iterator: AsyncIterator[ModelResponseStreamEvent],
             ) -> AsyncIterator[ModelResponseStreamEvent]:
                 last_start_event: PartStartEvent | None = None
+                confirmed_ends: set[int] = set()
 
                 def part_end_event(next_part: ModelResponsePart | None = None) -> PartEndEvent | None:
                     if not last_start_event:
                         return None
 
                     index = last_start_event.index
+                    if index in confirmed_ends:
+                        return None
                     part = self._parts_manager.get_parts()[index]
                     if not isinstance(part, TextPart | ThinkingPart | BaseToolCallPart):
                         # Parts other than these 3 don't have deltas, so don't need an end part.
@@ -1307,6 +1310,8 @@ class StreamedResponse(ABC):
                     )
 
                 async for event in iterator:
+                    if isinstance(event, PartEndEvent) and event.provider_confirmed:
+                        confirmed_ends.add(event.index)
                     if isinstance(event, PartStartEvent):
                         if last_start_event:
                             end_event = part_end_event(event.part)

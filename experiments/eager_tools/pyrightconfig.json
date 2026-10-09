@@ -1,0 +1,15 @@
+{
+  "extends": "../../pyproject.toml",
+  "venvPath": "../..",
+  "venv": ".venv",
+  "extraPaths": ["../../pydantic_ai_slim", "../../pydantic_graph"],
+  "executionEnvironments": [],
+  "include": [
+    "../../pydantic_ai_slim/pydantic_ai/_experimental_eager.py",
+    "../../pydantic_ai_slim/pydantic_ai/_tool_execution.py",
+    "../../pydantic_ai_slim/pydantic_ai/_agent_graph.py",
+    "../../pydantic_ai_slim/pydantic_ai/messages.py",
+    "../../pydantic_ai_slim/pydantic_ai/models/openai.py",
+    "../../pydantic_ai_slim/pydantic_ai/models/__init__.py"
+  ]
+}

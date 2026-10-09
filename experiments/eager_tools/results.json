@@ -1,0 +1,39 @@
+{
+  "upstream_base": "36529f3a8ebc5a5675129fe6262223b9da0815ec",
+  "branch": "feat/jyu/eager-function-tools",
+  "status": "feasibility prototype; not production ready",
+  "experiment_tests": {
+    "passed": 28,
+    "expected_failures": 2
+  },
+  "temporal_workflow_and_replay": {
+    "passed": 1,
+    "local_server": true,
+    "live_provider": false
+  },
+  "selected_upstream_tests": {
+    "passed": 6,
+    "tests": [
+      "tests/test_usage_limits.py::test_tool_call_limit",
+      "tests/test_usage_limits.py::test_parallel_tool_calls_limit_enforced",
+      "tests/test_usage_limits.py::test_failed_tool_calls_not_counted",
+      "tests/test_usage_limits.py::test_output_tool_allowed_at_limit",
+      "tests/test_streaming.py::test_call_tool",
+      "tests/test_streaming.py::test_tool_raises_approval_required"
+    ]
+  },
+  "ruff": "passed",
+  "scoped_pyright": "0 errors, 0 warnings",
+  "known_failures": [
+    "nested/shared usage can escape tool limit",
+    "completed result missing from captured history after model stream failure"
+  ],
+  "not_validated": [
+    "live provider latency",
+    "DBOS/Prefect workflow recovery",
+    "pre-fork Temporal history migration",
+    "repository-wide CI/coverage",
+    "production use"
+  ],
+  "durable_eager_execution": "explicitly rejected"
+}

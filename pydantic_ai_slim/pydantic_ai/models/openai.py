@@ -64,6 +64,7 @@ from ..messages import (
     NativeToolReturnPart,
     NativeToolSearchCallPart,
     NativeToolSearchReturnPart,
+    PartEndEvent,
     PartStartEvent,
     RetryPromptPart,
     SpeechPart,
@@ -893,6 +894,9 @@ class OpenAIResponsesModelSettings(OpenAIChatModelSettings, total=False):
 
     ALL FIELDS MUST BE `openai_` PREFIXED SO YOU CAN MERGE THEM WITH OTHER MODELS.
     """
+
+    openai_experimental_tool_call_end_events: bool
+    """Emit provider-confirmed tool item boundaries for the eager-execution experiment."""
 
     openai_native_tools: Sequence[FileSearchToolParam | WebSearchToolParam | ComputerToolParam]
     """The provided OpenAI built-in tools to use.
@@ -5026,7 +5030,28 @@ class OpenAIResponsesStreamedResponse(StreamedResponse):
                         )
 
                 elif isinstance(chunk, responses.ResponseOutputItemDoneEvent):
-                    if isinstance(chunk.item, responses.ResponseReasoningItem):
+                    if (
+                        isinstance(chunk.item, responses.ResponseFunctionToolCall)
+                        and self._model_settings.get('openai_experimental_tool_call_end_events')
+                        and chunk.item.status == 'completed'
+                    ):
+                        # Use the complete item, including its final identity and arguments.
+                        # The arguments-done event alone does not commit the whole item.
+                        start = self._parts_manager.handle_tool_call_part(
+                            vendor_part_id=chunk.item.id,
+                            tool_name=chunk.item.name,
+                            args=chunk.item.arguments,
+                            tool_call_id=_response_tool_call_id(
+                                chunk.item.call_id,
+                                self.provider_response_id if self._tool_call_ids_are_response_scoped else None,
+                            ),
+                            id=chunk.item.id,
+                            provider_name=self.provider_name,
+                            provider_details={'namespace': chunk.item.namespace} if chunk.item.namespace else None,
+                        )
+                        assert isinstance(start, PartStartEvent)
+                        yield PartEndEvent(index=start.index, part=start.part, provider_confirmed=True)
+                    elif isinstance(chunk.item, responses.ResponseReasoningItem):
                         if signature := chunk.item.encrypted_content:  # pragma: no branch
                             # Add the signature to the part corresponding to the first summary/raw CoT
                             for event in self._parts_manager.handle_thinking_delta(
