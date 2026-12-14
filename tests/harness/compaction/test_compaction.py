@@ -1325,6 +1325,7 @@ _NOT_INHERITED_SUMMARY_SETTINGS: frozenset[str] = frozenset(
         'openai_prompt_cache_key',
         'openai_prompt_cache_options',
         'openai_reasoning_context',
+        'openai_reasoning_deadline',
         'openai_reasoning_effort',
         'openai_reasoning_mode',
         'openai_reasoning_summary',
@@ -1587,6 +1588,9 @@ class TestCompaction:
             openai_moderation={'model': 'omni-moderation-latest'},
         )
         assert await _run_summary_settings(openai_run) == [openai_expected, openai_run]
+
+        deadline_run = OpenAIResponsesModelSettings(openai_reasoning_deadline='24h')
+        assert await _run_summary_settings(deadline_run) == [None, deadline_run]
 
         # When `model.settings` carries native tools and the run disables tools, the summary keeps them off.
         model_observed: list[ModelSettings | None] = []

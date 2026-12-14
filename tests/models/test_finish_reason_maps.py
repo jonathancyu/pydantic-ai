@@ -93,6 +93,10 @@ def literal_values(annotation: object) -> set[str]:
     return set()
 
 
+def openai_responses_sdk_finish_reasons() -> set[str]:
+    return literal_values(IncompleteDetails.model_fields['reason'].annotation) | literal_values(ResponseStatus)
+
+
 def requires(available: Callable[[], bool], dependency: str) -> tuple[pytest.MarkDecorator, ...]:
     return (pytest.mark.skipif(not available(), reason=f'{dependency} not installed'),)
 
@@ -209,10 +213,16 @@ MAPS: dict[str, Case | Exempt] = {
     ),
     'pydantic_ai.models.openai._response_fields.RESPONSES_FINISH_REASON_MAP': Case(
         source='openai.types.responses IncompleteDetails.reason | ResponseStatus',
-        sdk_values=lambda: (
-            literal_values(IncompleteDetails.model_fields['reason'].annotation) | literal_values(ResponseStatus)
-        ),
+        sdk_values=openai_responses_sdk_finish_reasons,
         map_items=lambda: RESPONSES_FINISH_REASON_MAP.items(),
+        unlisted={
+            'reasoning_deadline_exceeded': Exempt(
+                'The persistent reasoning API returns it on deadline expiry, as `test_persistent_history` exercises, '
+                'but the SDK does not yet declare it.'
+            ),
+        }
+        if openai_available() and 'reasoning_deadline_exceeded' not in openai_responses_sdk_finish_reasons()
+        else {},
         unmapped={
             'in_progress': _PENDING,
             'queued': _PENDING,
